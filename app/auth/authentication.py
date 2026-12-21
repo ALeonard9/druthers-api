@@ -6,7 +6,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.param_functions import Depends
 from fastapi.security.oauth2 import OAuth2PasswordRequestForm
 from google.auth.transport import requests as google_requests
@@ -188,7 +188,11 @@ def google_login(request: GoogleAuthRequest, db: Session = Depends(get_db)):
 
 
 @router.post('/refresh', response_model=OutToken)
-def refresh(request: InRefreshToken, db: Session = Depends(get_db)):
+def refresh(
+    request: InRefreshToken,
+    http_request: Request,
+    db: Session = Depends(get_db),
+):
     """
     Trade a refresh token for a new access token, and a new refresh token.
 
@@ -198,10 +202,14 @@ def refresh(request: InRefreshToken, db: Session = Depends(get_db)):
     caller's only move is to send the user back to sign-in.
     """
     # Rate limit before rotating: throttling a rotation that already spent the
-    # token would kill the very session the cap exists to protect.
+    # token would kill the very session the cap exists to protect. Known users
+    # are bucketed per-user (so BFF refreshes do not share an IP bucket);
+    # unknown/guessed tokens fall back to the per-IP auth cap (#411).
     owner = refresh_tokens.peek_user(db, request.refresh_token)
     if owner is not None:
         refresh_rate_limit(owner)
+    else:
+        auth_rate_limit(http_request)
 
     try:
         user, new_refresh_token = refresh_tokens.rotate_refresh_token(
@@ -217,7 +225,11 @@ def refresh(request: InRefreshToken, db: Session = Depends(get_db)):
     return _token_response(user, new_refresh_token)
 
 
-@router.post('/logout', status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    '/logout',
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(auth_rate_limit)],
+)
 def logout(request: InRefreshToken, db: Session = Depends(get_db)):
     """
     Sign out server-side: the refresh token and its family stop working.

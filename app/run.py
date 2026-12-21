@@ -84,6 +84,8 @@ def _is_mutable_user_read(method: str, path: str) -> bool:
 
 
 # Create FastAPI app
+_EXPOSE_DOCS = settings.env != 'prod'
+
 app = FastAPI(
     title='druthers.io API ' + settings.env,
     description=(
@@ -129,7 +131,9 @@ app = FastAPI(
             'description': 'Admin-only user directory and audit trail',
         },
     ],
-    openapi_url='/openapi.json',
+    openapi_url='/openapi.json' if _EXPOSE_DOCS else None,
+    docs_url='/docs' if _EXPOSE_DOCS else None,
+    redoc_url='/redoc' if _EXPOSE_DOCS else None,
     servers=[
         {'url': 'https://api.druthers.io', 'description': 'Production server'},
         {'url': 'http://localhost:8000', 'description': 'Local server'},
@@ -168,6 +172,13 @@ async def log_request_latency(request, call_next):
     )
     # Lets the browser's network panel attribute the time without a log dive.
     response.headers['Server-Timing'] = f"app;dur={elapsed_ms:.1f}"
+    # Baseline defense-in-depth headers on API responses.
+    response.headers.setdefault(
+        'Strict-Transport-Security', 'max-age=31536000; includeSubDomains'
+    )
+    response.headers.setdefault('X-Content-Type-Options', 'nosniff')
+    response.headers.setdefault('X-Frame-Options', 'DENY')
+    response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
     # Tracker mutations make public profiles, rankings, and catalog-search
     # badges stale immediately. These reads are cheap live SQL lookups and
     # viewer-specific, so do not let a browser, CDN, or framework data cache
