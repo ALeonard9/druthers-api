@@ -1,6 +1,6 @@
 # Build dependency wheels separately so compilers and build headers do not
 # become part of the production image.
-FROM python:3.14.7-alpine AS builder
+FROM python:3.14.11-alpine AS builder
 
 WORKDIR /build
 
@@ -19,7 +19,7 @@ RUN apk add --no-cache \
 
 # Keep only the application, its dependency wheels, and the runtime PostgreSQL
 # library in the final image.
-FROM python:3.14.7-alpine AS runtime
+FROM python:3.14.11-alpine AS runtime
 
 WORKDIR /app
 
@@ -34,7 +34,8 @@ RUN addgroup -S adam && adduser -S adam -G adam
 COPY requirements/base.txt requirements/base.txt
 COPY --from=builder /wheels /wheels
 
-RUN apk add --no-cache libpq && \
+RUN apk -U upgrade --no-cache && \
+    apk add --no-cache libpq && \
     pip install --no-cache-dir --no-index --find-links=/wheels -r requirements/base.txt && \
     rm -rf /wheels && \
     find / -xdev -depth \
